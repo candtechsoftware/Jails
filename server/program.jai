@@ -269,6 +269,14 @@ parse_file :: (input_path: string, force := false, clear_if_missing := false) {
 
         array_add_if_unique(*server.files_to_be_analyzed, file_using_this_file);
     }
+
+    for other: server.files {
+        for other.linked_files {
+            if it.file != file continue;
+            array_add_if_unique(*server.files_to_be_analyzed, other);
+            break;
+        }
+    }
 }
 
 Harvested_Declaration :: struct {
@@ -666,6 +674,12 @@ add_all_fields_of :: (decls: *[..]*Declaration, node: *Node, filter_name: string
 
             case .UNION;
                 add_all_fields_of(decls, member);
+
+            case .DIRECTIVE_OVERLAY;
+                overlay := cast(*Directive_Overlay) member;
+                if !overlay.expression || overlay.expression.kind != .DECLARATION continue;
+                decl := cast(*Declaration) overlay.expression;
+                if !filter_name || filter_name == decl.name array_add(decls, decl);
 
             case .COMPOUND_DECLARATION;
                 compound_declaration_to_declarations(decls, cast(*Compound_Declaration) member, filter_name);
@@ -1884,10 +1898,26 @@ get_node_type :: (root: *Node, array_depth := 0, select_decl := select_first_dec
             continue;
         }
 
+        if current_node.kind == .COMMA_SEPARATED_EXPRESSION {
+            unwrapped := unwrap_parens(current_node);
+            if unwrapped == current_node break;
+            current_node = unwrapped;
+            continue;
+        }
+
         break;
     }
 
     return null;
+}
+
+unwrap_parens :: (node: *Node) -> *Node {
+    while node && node.kind == .COMMA_SEPARATED_EXPRESSION {
+        group := cast(*Comma_Separated_Expression) node;
+        if !group.surrounded_with_parens || group.members.count != 1 break;
+        node = group.members[0];
+    }
+    return node;
 }
 
 unwrap_polymorphic_constant :: (node: *Node) -> *Node {
@@ -2292,7 +2322,8 @@ get_path_type :: (path: []*Node, recursion_limit: s16 = 64) -> *Node {
         return null;
     }
 
-    for node: path {
+    for path_node: path {
+        node := unwrap_parens(path_node);
         if !node break;
 
         if node.kind == {

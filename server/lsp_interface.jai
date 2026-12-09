@@ -531,9 +531,14 @@ LSP_Result_Initialize :: struct {
 
 MAX_COMPLETIONS :: 2000;
 
-LSP_Completion_List :: struct {
+LSP_Completion_List :: struct (Item := LSP_Completion_Item) {
     isIncomplete: bool;
-    items: []LSP_Completion_Item;
+    items: []Item;
+}
+
+LSP_Completion_Item_With_Edit :: struct {
+    using item: LSP_Completion_Item;
+    textEdit: LSP_Text_Edit;
 }
 
 LSP_Request_Message_Semantic_Tokens :: struct {
@@ -612,7 +617,6 @@ LSP_Completion_Item :: struct {
     sortText: string;
     detail: string;
     insertText: string;
-    textEdit: *LSP_Text_Edit;
     documentation: string;
     deprecated: bool;
 

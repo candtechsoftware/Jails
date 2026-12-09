@@ -171,7 +171,7 @@ handle_struct_literal_completions :: (request: LSP_Request_Message_Completion, f
 
     decls: [..]*Declaration;
     add_all_fields_of(*decls, type);
-    completions: [..]LSP_Completion_Item;
+    completions: [..]LSP_Completion_Item_With_Edit;
     truncated := false;
     for decl: decls {
         if decl.const || (!decl.type_inst && !decl.expression) continue;
@@ -181,12 +181,11 @@ handle_struct_literal_completions :: (request: LSP_Request_Message_Completion, f
             break;
         }
 
-        item: LSP_Completion_Item;
+        item: LSP_Completion_Item_With_Edit;
         item.label = decl.name;
         item.kind = xx LSP_Completion_Item.Kind.Field;
         item.sortText = tprint("%", formatInt(completions.count, minimum_digits=5));
         item.insertText = ifx has_assignment then decl.name else tprint("% = ", decl.name);
-        item.textEdit = New(LSP_Text_Edit);
         item.textEdit.range = edit_range;
         item.textEdit.newText = item.insertText;
         preview := ifx decl.type_inst then decl.type_inst else decl.expression;
@@ -195,7 +194,7 @@ handle_struct_literal_completions :: (request: LSP_Request_Message_Completion, f
         table_set(*excluded, decl.name, true);
     }
 
-    lsp_respond(request.id, LSP_Completion_List.{isIncomplete=truncated, items=completions});
+    lsp_respond(request.id, LSP_Completion_List(LSP_Completion_Item_With_Edit).{isIncomplete=truncated, items=completions});
     return true;
 }
 
@@ -338,7 +337,7 @@ handle_dot_completitions :: (request: LSP_Request_Message_Completion, cursor_nod
 
         if search_node.parent && is_dot_binary_op(search_node.parent) {
             parent_dot := cast(*Binary_Operation) search_node.parent;
-            if search_node == parent_dot.right {
+            if search_node == parent_dot.right && starts_at_same_location(search_node, cursor_node) {
                 op = parent_dot;
                 break;
             }
@@ -375,6 +374,10 @@ handle_dot_completitions :: (request: LSP_Request_Message_Completion, cursor_nod
     }
 
     return handle_completitions_for_node(request, type);
+}
+
+starts_at_same_location :: (a: *Node, b: *Node) -> bool {
+    return a.location.l0 == b.location.l0 && a.location.c0 == b.location.c0;
 }
 
 append_completion_receiver_path :: (path: *[..]*Node, node: *Node) {

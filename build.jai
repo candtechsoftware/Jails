@@ -37,7 +37,10 @@
             options.use_natvis_compatible_types = true;
         }
 
-        if release set_optimization(*options, .VERY_OPTIMIZED);
+        if release {
+            print("Building in release\n");
+            set_optimization(*options, .VERY_OPTIMIZED);
+        }
         if very_debug set_optimization(*options, .VERY_DEBUG);
 
         set_build_options(options, w);
