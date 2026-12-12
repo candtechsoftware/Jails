@@ -44,6 +44,10 @@ Build with `jai build.jai`, then run `python3 tests/struct_literals.py`. The reg
 ### VS Code
 Jails for VS Code can be downloaded from [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=ApparentlyStudio.jails) or you can build it yourself. The prebuilt version supports x64 Windows and ARM64 MacOS at the moment.
 
+#### Build and install
+
+Run `jai build.jai - -install` (or `build_install_extension.bat` on Windows, `./build_install_extension.sh` on Mac). This does a release build, packs the server into the extension and installs it into VS Code. You need node/npm on your path; on Mac, `code` falls back to the copy inside `/Applications/Visual Studio Code.app`.
+
 #### Manual build
 
 1. Make sure this repo is your working directory (e.g. `cd Jails`).

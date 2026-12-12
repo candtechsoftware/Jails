@@ -12,7 +12,8 @@
     profile_server := array_find(args, "-profile_server");
     launch_vscode := array_find(args, "-vscode");
     very_debug := array_find(args, "-very-debug");
-    release := array_find(args, "-release");
+    install := array_find(args, "-install"); // Release build + package and install the VS Code extension.
+    release := array_find(args, "-release") || install;
 
     ok: bool;
 
@@ -70,6 +71,13 @@
         if tracy && tracy.shutdown tracy.shutdown(tracy);
     }
 
+    if ok && install {
+        if !install_vscode_extension() {
+            log_error("Installing the VS Code extension failed.");
+            exit(1);
+        }
+    }
+
     // When we provide -vscode argument automatically launch vscode with our extension installed.
     if ok && launch_vscode {
         vscode_extension_directory := join(get_working_directory(), "/vscode_extension");
@@ -120,6 +128,62 @@ message_loop :: (w: Workspace, args: []string, tracy: *Metaprogram_Plugin) -> bo
         }
 
         break;
+    }
+
+    return true;
+}
+
+// Packs the freshly built server into the VS Code extension and installs it into VS Code.
+// Needs node/npm on the path. vsce is run through npx so it does not have to be installed globally.
+install_vscode_extension :: () -> bool {
+    extension_dir := "./vscode_extension";
+
+    binary_source := "bin/jails";
+    binary_target: string;
+    if OS == {
+        case .WINDOWS; binary_source = "bin/jails.exe"; binary_target = "jails-win32-x64.exe";
+        case .MACOS;   binary_target = ifx CPU == .ARM64 then "jails-darwin-arm64" else "jails-darwin-x64";
+        case .LINUX;   binary_target = ifx CPU == .ARM64 then "jails-linux-arm64" else "jails-linux-x64";
+    }
+
+    if !file_exists(tprint("%/node_modules", extension_dir)) {
+        if !run_tool(extension_dir, "npm", "install") return false;
+    }
+
+    if !run_tool(extension_dir, "npm", "run", "compile") return false;
+
+    make_directory_if_it_does_not_exist(tprint("%/out", extension_dir));
+    if !copy_file(binary_source, tprint("%/out/%", extension_dir, binary_target)) {
+        log_error("Could not copy % into the extension.", binary_source);
+        return false;
+    }
+
+    if !run_tool(extension_dir, "npx", "--yes", "@vscode/vsce", "package", "--out", "jails.vsix") return false;
+
+    code := "code";
+    #if OS == .MACOS {
+        // 'code' is only on the path if "Install 'code' command in PATH" was run, so fall back to the app bundle.
+        bundled_code := "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
+        if file_exists(bundled_code) code = bundled_code;
+    }
+
+    if !run_tool(extension_dir, code, "--install-extension", "jails.vsix", "--force") return false;
+
+    print("Installed the Jails extension (%). Reload VS Code to use it.\n", binary_target);
+    return true;
+}
+
+// npm, npx and code are .cmd scripts on Windows, which CreateProcess cannot launch directly.
+run_tool :: (working_directory: string, args: ..string) -> bool {
+    command: [..]string;
+    #if OS == .WINDOWS array_add(*command, "cmd", "/c");
+    array_add(*command, ..args);
+
+    print("> %\n", join(..args, " "));
+    result := run_command(..command, working_directory = working_directory);
+    if result.type != .EXITED || result.exit_code != 0 {
+        log_error("'%' failed (exit code %).", join(..args, " "), result.exit_code);
+        return false;
     }
 
     return true;
