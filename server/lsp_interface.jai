@@ -519,7 +519,10 @@ LSP_Result_Initialize :: struct {
         textDocumentSync: struct {
             openClose := true;
             save := true;
-            change := 2;
+            // Parsing already consumes the whole document. Request a complete
+            // snapshot so a missed range edit cannot leave subsequent requests
+            // resolving against a different document than the editor displays.
+            change := 1;
         };
     };
 
