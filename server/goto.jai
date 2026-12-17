@@ -67,7 +67,11 @@ handle_goto :: (request: LSP_Request_Message_Definition) {
 
     decl, handled := resolve_cursor_declaration(ident);
     if handled {
-        if !decl {
+        // Some compiler-provided declarations (for example synthetic array
+        // members) have no source location. Returning their empty file path as
+        // a Location makes clients such as Neovim jump to their working
+        // directory, often opening `/` or the editor config directory.
+        if !decl || decl.location.file.count == 0 {
             lsp_respond(request.id, null);
             return;
         }
@@ -77,15 +81,21 @@ handle_goto :: (request: LSP_Request_Message_Definition) {
     }
 
     decls := get_identifier_decls(ident);
-    if decls.count == 0 {
-        lsp_respond(request.id, null);
-        return;
-    }
-
     locations := NewArray(decls.count, LSP_Location);
     defer array_free(locations);
 
-    for decls locations[it_index] = node_location_to_lsp_location(it.location);
+    location_count := 0;
+    for decls {
+        if it.location.file.count == 0 continue;
+        locations[location_count] = node_location_to_lsp_location(it.location);
+        location_count += 1;
+    }
+    locations.count = location_count;
+
+    if locations.count == 0 {
+        lsp_respond(request.id, null);
+        return;
+    }
 
     lsp_respond(request.id, locations);
 }
