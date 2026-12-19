@@ -613,7 +613,7 @@ BUILTIN_PROCEDURES :: string.[
 BUILTIN_DIRECTIVES :: string.[
     "#if", "#ifx", "#run", "#insert", "#code", "#compile_time", "#modify", "#placeholder",
     "#bake_arguments", "#bake_constants", "#expand", "#no_reset", "#assert", "#compiler", "#exists",
-    "#procedure_name", "#procedure_of_call", "#location", "#caller_location", "#caller_code",
+    "#procedure_name", "#procedure_of_call", "#location", "#caller_location", "#caller_code", "#scope_caller",
     "#file", "#filepath", "#line", "#dump", "#import", "#load", "#module_parameters",
     "#program_export", "#scope_file", "#scope_module", "#scope_export", "#add_context", "#Context",
     "#context", "#foreign", "#elsewhere", "#library", "#system_library", "#c_call", "#cpp_method",
