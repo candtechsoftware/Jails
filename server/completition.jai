@@ -325,6 +325,15 @@ handle_dot_completitions :: (request: LSP_Request_Message_Completion, cursor_nod
     op: *Binary_Operation;
     search_node := cursor_node;
     while search_node {
+        // A leading dot in an assignment value belongs to the value's expected
+        // type, even when the parser nests that assignment in a member path.
+        if search_node.kind == .BINARY_OPERATION && !is_dot_binary_op(search_node) return false;
+
+        if search_node.kind == .ARRAY_SUBSCRIPT {
+            subscript := cast(*Array_Subscript) search_node;
+            if !subscript.expression || !contains(subscript.expression.location, cursor_location) return false;
+        }
+
         if search_node.kind == .PROCEDURE_CALL {
             call := cast(*Procedure_Call) search_node;
             if !call.procedure || !contains(call.procedure.location, cursor_location) return false;
@@ -469,7 +478,22 @@ handle_assignment_completitions :: (request: LSP_Request_Message_Completion, cur
     if op.parent && op.parent.kind == .LITERAL {
         left_type = get_expected_type(cursor_node);
     } else {
-        left_type = get_node_type(op, 1);
+        // Subscript assignments can be parsed as outer.(children[0] = .).
+        // Include the enclosing receivers when resolving the assignment target.
+        receivers: [..]*Node;
+        child: *Node = op;
+        parent := op.parent;
+        while parent && is_dot_binary_op(parent) {
+            dot := cast(*Binary_Operation) parent;
+            if dot.right != child break;
+            array_add(*receivers, dot.left);
+            child = parent;
+            parent = parent.parent;
+        }
+        path: [..]*Node;
+        for i: 0..receivers.count-1 append_completion_receiver_path(*path, receivers[receivers.count-1-i]);
+        append_completion_receiver_path(*path, op.left);
+        left_type = get_path_type(path);
     }
     if !left_type {
         return false;
@@ -589,7 +613,7 @@ BUILTIN_PROCEDURES :: string.[
 BUILTIN_DIRECTIVES :: string.[
     "#if", "#ifx", "#run", "#insert", "#code", "#compile_time", "#modify", "#placeholder",
     "#bake_arguments", "#bake_constants", "#expand", "#no_reset", "#assert", "#compiler", "#exists",
-    "#procedure_name", "#procedure_of_call", "#location", "#caller_location", "#caller_code",
+    "#procedure_name", "#procedure_of_call", "#location", "#caller_location", "#caller_code", "#scope_caller",
     "#file", "#filepath", "#line", "#dump", "#import", "#load", "#module_parameters",
     "#program_export", "#scope_file", "#scope_module", "#scope_export", "#add_context", "#Context",
     "#context", "#foreign", "#elsewhere", "#library", "#system_library", "#c_call", "#cpp_method",
@@ -696,12 +720,27 @@ completion_declarations_are_overloads :: (a: *Declaration, b: *Declaration) -> b
     return a.expression.kind == .PROCEDURE && b.expression.kind == .PROCEDURE;
 }
 
+completion_matches_member_query :: (name: string, query: string) -> bool {
+    // Large member lists still need a bound, but must retain abbreviations and
+    // case-insensitive matches that the editor's completion matcher accepts.
+    matched := 0;
+    for c: name {
+        if matched == query.count return true;
+        expected := query[matched];
+        if c >= #char "A" && c <= #char "Z" c += #char "a" - #char "A";
+        if expected >= #char "A" && expected <= #char "Z" expected += #char "a" - #char "A";
+        if c == expected matched += 1;
+    }
+    return matched == query.count;
+}
+
 send_completions_decls :: (request: LSP_Request_Message_Completion, decls: []*Declaration, should_add_basic_keywords := false, prefix := "", members := false, local_count := 0) {
     completions: [..]LSP_Completion_Item;
     defer array_free(completions);
     seen: Table(string, *Declaration);
     file_path := normalize_path(request.params.textDocument.uri);
-    filter_by_prefix := prefix.count > 0 && (members || decls.count > MAX_COMPLETIONS);
+    // Let clients match and rank ordinary member lists, including fuzzy matches.
+    filter_by_prefix := prefix.count > 0 && decls.count > MAX_COMPLETIONS;
     truncated := false;
 
     // Keep lexical scope order for locals, then current-file declarations,
@@ -716,7 +755,10 @@ send_completions_decls :: (request: LSP_Request_Message_Completion, decls: []*De
                 if found && !completion_declarations_are_overloads(nearest, decl) continue;
             }
             if !decl.expression && !decl.type_inst continue;
-            if filter_by_prefix && !begins_with(decl.name, prefix) continue;
+            if filter_by_prefix {
+                matches := ifx members then completion_matches_member_query(decl.name, prefix) else begins_with(decl.name, prefix);
+                if !matches continue;
+            }
 
             if completions.count >= MAX_COMPLETIONS {
                 truncated = true;
@@ -779,7 +821,7 @@ send_completions_decls :: (request: LSP_Request_Message_Completion, decls: []*De
     }
 
     lsp_respond(request.id, LSP_Completion_List.{
-        isIncomplete = truncated || (filter_by_prefix && !members),
+        isIncomplete = truncated || filter_by_prefix,
         items = completions,
     });
 }
